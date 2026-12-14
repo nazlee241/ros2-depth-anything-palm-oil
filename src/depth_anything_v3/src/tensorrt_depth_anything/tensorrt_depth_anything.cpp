@@ -147,6 +147,11 @@ TensorRTDepthAnything::TensorRTDepthAnything(
   trt_common_ = std::make_unique<tensorrt_common::TrtCommon>(
     model_path, precision, nullptr, batch_config, max_workspace_size, build_config);
   trt_common_->setup();
+  if (!trt_common_->isInitialized()) {
+    throw std::runtime_error(
+      "Failed to initialize TensorRT from " + model_path +
+      " (see the TensorRT errors above)");
+  }
 
   auto * engine = trt_common_->getEngine();
   depth_elem_num_ = 0;

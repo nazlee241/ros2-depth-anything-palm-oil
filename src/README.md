@@ -121,6 +121,12 @@ ros2 launch depth_anything_v3 depth_anything_v3.launch.py \
     input_camera_info_topic:=/your_camera/camera_info \
     output_depth_topic:=/depth_anything_v3/depth \
     output_point_cloud_topic:=/depth_anything_v3/points
+
+ros2 launch depth_anything_v3 depth_anything_v3.launch.py     input_image_topic:=/zed/zed_node/left/image_rect_color     input_camera_info_topic:=/zed/zed_node/left/camera_info     output_depth_topic:=/depth_anything_v3/depth     output_point_cloud_topic:=/depth_anything_v3/points
+
+
+ZED CAMERA
+ros2 launch zed_wrapper zed_camera.launch.py camera_model:=zed2i   ros_params_override_path:=/home/nazlee-amt/ros2-depth-anything-palm-oil/src/depth_anything_v3/config/zed2i_override.yaml
 ```
 
 ### With Debug Enabled
@@ -173,7 +179,10 @@ We recommend to use the docker image in combination with our other tools for Doc
 
 ```bash
 # From your ROS 2 workspace
-colcon build --packages-select depth_anything_v3 --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --cmake-args -DTENSORRT_ROOT=$HOME/tensorrt/TensorRT-10.9.0.34
+
+
+#colcon build --symlink-install --cmake-args -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.6/bin/nvcc
 
 source install/setup.bash
 

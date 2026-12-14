@@ -1,0 +1,24 @@
+# ZED 2i settings for running with Depth Anything V3.
+# Applied on top of the zed_wrapper config files, which stay unchanged:
+#
+#   ros2 launch zed_wrapper zed_camera.launch.py camera_model:=zed2i \
+#     ros_params_override_path:=$(ros2 pkg prefix depth_anything_v3)/share/depth_anything_v3/config/zed2i_override.yaml
+#
+# Launch without ros_params_override_path to go back to the wrapper defaults.
+---
+/**:
+    ros__parameters:
+        general:
+            grab_resolution: 'HD720'  # 1280x720 capture (unchanged)
+            grab_frame_rate: 30       # was 15: Depth Anything takes ~16 ms a frame, so 30 Hz fits
+            pub_resolution: 'CUSTOM'
+            pub_downscale_factor: 2.0 # publish 640x360: the model resizes to 504x280 anyway
+            pub_frame_rate: 30.0
+        depth:
+            # Depth Anything gives the depth, so the ZED SDK's own neural depth is switched off
+            # to free the GPU. NONE also disables everything that needs ZED depth: positional
+            # tracking (ZED odom/pose and its TF), mapping and object detection.
+            depth_mode: 'NONE'
+            depth_stabilization: 0    # must be 0 with NONE: it would force positional tracking on
+        pos_tracking:
+            pos_tracking_enabled: false

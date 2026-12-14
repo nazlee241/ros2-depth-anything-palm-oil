@@ -94,10 +94,19 @@ DepthAnythingV3Node::DepthAnythingV3Node(const rclcpp::NodeOptions & node_option
   }
   const auto resolved_camera_info_topic = this->get_node_topics_interface()->resolve_topic_name("~/input/camera_info");
 
+  // Input QoS. A camera image is large (a 640x360 bgra8 frame is ~0.9 MB) and travels in many
+  // fragments. With best effort, losing one fragment drops the whole frame, so under load only a
+  // fraction of the frames arrive. Reliable resends lost fragments. It needs a reliable publisher
+  // (the ZED wrapper publishes reliable); set input_qos_reliable to false for a best-effort camera.
+  const bool input_qos_reliable = declare_parameter<bool>("input_qos_reliable", true);
+  const rclcpp::QoS input_qos = input_qos_reliable ?
+    rclcpp::QoS(rclcpp::KeepLast(5)).reliable() :
+    rclcpp::QoS(rclcpp::SensorDataQoS());
+
   sub_image_.subscribe(
-    this, image_base_topic, image_transport, rclcpp::SensorDataQoS().get_rmw_qos_profile());
+    this, image_base_topic, image_transport, input_qos.get_rmw_qos_profile());
   sub_camera_info_ = std::make_shared<message_filters::Subscriber<sensor_msgs::msg::CameraInfo>>(
-    this, resolved_camera_info_topic, rclcpp::SensorDataQoS().get_rmw_qos_profile());
+    this, resolved_camera_info_topic, input_qos.get_rmw_qos_profile());
   
   // Use approximate time synchronizer with 100ms tolerance
   sync_ = std::make_shared<message_filters::Synchronizer<ApproxSyncPolicy>>(
@@ -110,7 +119,7 @@ DepthAnythingV3Node::DepthAnythingV3Node(const rclcpp::NodeOptions & node_option
   // registers on sub_image_; a second subscription would decode every frame again.
   sub_image_.registerCallback(std::bind(&DepthAnythingV3Node::onImageDebug, this, _1));
   debug_camera_info_sub_ = this->create_subscription<sensor_msgs::msg::CameraInfo>(
-    resolved_camera_info_topic, rclcpp::SensorDataQoS(),
+    resolved_camera_info_topic, input_qos,
     std::bind(&DepthAnythingV3Node::onCameraInfoDebug, this, std::placeholders::_1));
 
   // Publishers
@@ -133,6 +142,7 @@ DepthAnythingV3Node::DepthAnythingV3Node(const rclcpp::NodeOptions & node_option
   RCLCPP_INFO(get_logger(), "  - image (sync/debug): %s [transport=%s, base=%s]",
               resolved_image_topic.c_str(), image_transport.c_str(), image_base_topic.c_str());
   RCLCPP_INFO(get_logger(), "  - camera_info (sync/debug): %s", resolved_camera_info_topic.c_str());
+  RCLCPP_INFO(get_logger(), "  - input QoS: %s", input_qos_reliable ? "reliable" : "best effort");
   RCLCPP_INFO(get_logger(), "Published topics:");
   RCLCPP_INFO(get_logger(), "  - depth_image: %s", resolved_depth_topic.c_str());
   RCLCPP_INFO(get_logger(), "  - point_cloud: %s", resolved_point_cloud_topic.c_str());

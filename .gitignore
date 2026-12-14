@@ -45,3 +45,6 @@ AMENT_IGNORE
 *.mp4
 *.engine
 *.json
+# VS Code C/C++ IntelliSense database (regenerated automatically, can be >1 GB)
+.vscode/browse.vc.db*
+.vscode/ipch/

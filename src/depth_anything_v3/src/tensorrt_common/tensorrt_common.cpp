@@ -33,6 +33,17 @@ bool contain(const std::string & s, const T & v)
 {
   return s.find(v) != std::string::npos;
 }
+
+// TensorRT 10 only supports explicit batch, so 0 is correct there. TensorRT 8.x defaults
+// to implicit batch, which its ONNX parser rejects: the flag must be set explicitly.
+uint32_t networkCreationFlags()
+{
+#if NV_TENSORRT_MAJOR >= 10
+  return 0U;
+#else
+  return 1U << static_cast<uint32_t>(nvinfer1::NetworkDefinitionCreationFlag::kEXPLICIT_BATCH);
+#endif
+}
 }  // anonymous namespace
 
 namespace tensorrt_common
@@ -48,7 +59,7 @@ nvinfer1::Dims get_input_dims(const std::string & onnx_file_path)
   }
 
   auto network =
-    TrtUniquePtr<nvinfer1::INetworkDefinition>(builder->createNetworkV2(0U));
+    TrtUniquePtr<nvinfer1::INetworkDefinition>(builder->createNetworkV2(networkCreationFlags()));
   if (!network) {
     logger_.log(nvinfer1::ILogger::Severity::kERROR, "Fail to create network");
   }
@@ -62,9 +73,14 @@ nvinfer1::Dims get_input_dims(const std::string & onnx_file_path)
   if (!parser->parseFromFile(
         onnx_file_path.c_str(), static_cast<int>(nvinfer1::ILogger::Severity::kERROR))) {
     logger_.log(nvinfer1::ILogger::Severity::kERROR, "Failed to parse onnx file");
+    return nvinfer1::Dims{};
   }
 
   const auto input = network->getInput(0);
+  if (!input) {
+    logger_.log(nvinfer1::ILogger::Severity::kERROR, "ONNX model has no input");
+    return nvinfer1::Dims{};
+  }
   return input->getDimensions();
 }
 
@@ -187,11 +203,22 @@ void TrtCommon::setup()
     } else {
       std::cout << "Building... " << cache_engine_path << std::endl;
       logger_.log(nvinfer1::ILogger::Severity::kINFO, "Start build engine");
-      buildEngineFromOnnx(model_file_path_, cache_engine_path);
+      const bool built = buildEngineFromOnnx(model_file_path_, cache_engine_path);
       logger_.log(nvinfer1::ILogger::Severity::kINFO, "End build engine");
+      if (!built) {
+        logger_.log(nvinfer1::ILogger::Severity::kERROR, "Failed to build TensorRT engine");
+        is_initialized_ = false;
+        return;
+      }
     }
     engine_path = cache_engine_path;
   } else {
+    is_initialized_ = false;
+    return;
+  }
+
+  if (!engine_) {
+    logger_.log(nvinfer1::ILogger::Severity::kERROR, "TensorRT engine is not available");
     is_initialized_ = false;
     return;
   }
@@ -240,7 +267,7 @@ void TrtCommon::printNetworkInfo(const std::string & onnx_file_path)
   }
 
   auto network =
-    TrtUniquePtr<nvinfer1::INetworkDefinition>(builder->createNetworkV2(0U));
+    TrtUniquePtr<nvinfer1::INetworkDefinition>(builder->createNetworkV2(networkCreationFlags()));
   if (!network) {
     logger_.log(nvinfer1::ILogger::Severity::kERROR, "Fail to create network");
     return;
@@ -342,7 +369,7 @@ bool TrtCommon::buildEngineFromOnnx(
   }
 
   auto network =
-    TrtUniquePtr<nvinfer1::INetworkDefinition>(builder->createNetworkV2(0U));
+    TrtUniquePtr<nvinfer1::INetworkDefinition>(builder->createNetworkV2(networkCreationFlags()));
   if (!network) {
     logger_.log(nvinfer1::ILogger::Severity::kERROR, "Fail to create network");
     return false;
@@ -483,7 +510,7 @@ bool TrtCommon::buildEngineFromOnnx(
 #endif
   }
 
-#if TENSORRT_VERSION_MAJOR >= 8
+#if NV_TENSORRT_MAJOR >= 8
   auto plan =
     TrtUniquePtr<nvinfer1::IHostMemory>(builder->buildSerializedNetwork(*network, *config));
   if (!plan) {
@@ -502,7 +529,7 @@ bool TrtCommon::buildEngineFromOnnx(
   }
 
   // save engine
-#if TENSORRT_VERSION_MAJOR < 8
+#if NV_TENSORRT_MAJOR < 8
   auto data = TrtUniquePtr<nvinfer1::IHostMemory>(engine_->serialize());
 #endif
   std::ofstream file;
@@ -510,7 +537,7 @@ bool TrtCommon::buildEngineFromOnnx(
   if (!file.is_open()) {
     return false;
   }
-#if TENSORRT_VERSION_MAJOR < 8
+#if NV_TENSORRT_MAJOR < 8
   file.write(reinterpret_cast<const char *>(data->data()), data->size());
 #else
   file.write(reinterpret_cast<const char *>(plan->data()), plan->size());

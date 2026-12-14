@@ -40,18 +40,59 @@ find_package(CUDA REQUIRED)
 enable_language(CUDA)
 
 # Find TensorRT
+# Set TENSORRT_ROOT (as -DTENSORRT_ROOT=... or an environment variable) to use a TensorRT
+# install outside the CUDA toolkit, such as an extracted TensorRT tarball. When it is set,
+# only that folder is searched, so an older TensorRT inside the CUDA toolkit is not picked up.
+# The value is cached, so later builds keep using it.
+set(TENSORRT_ROOT "$ENV{TENSORRT_ROOT}" CACHE PATH "Root of the TensorRT install to use")
+if(TENSORRT_ROOT)
+  set(_TENSORRT_SEARCH HINTS ${TENSORRT_ROOT} NO_DEFAULT_PATH)
+else()
+  set(_TENSORRT_SEARCH HINTS ${TENSORRT_BUILD} ${CUDA_TOOLKIT_ROOT_DIR})
+endif()
+# Search again when TENSORRT_ROOT changes, instead of keeping the cached paths of the old one.
+if(NOT "${TENSORRT_ROOT}" STREQUAL "${_TENSORRT_ROOT_USED}")
+  unset(TENSORRT_INCLUDE_DIR CACHE)
+  unset(TENSORRT_LIBRARY_INFER CACHE)
+  unset(TENSORRT_LIBRARY_INFER_PLUGIN CACHE)
+  unset(TENSORRT_LIBRARY_ONNXPARSER CACHE)
+  set(_TENSORRT_ROOT_USED "${TENSORRT_ROOT}" CACHE INTERNAL "")
+endif()
 find_path(TENSORRT_INCLUDE_DIR NvInfer.h
-  HINTS ${TENSORRT_ROOT} ${CUDA_TOOLKIT_ROOT_DIR}
+  ${_TENSORRT_SEARCH}
   PATH_SUFFIXES include)
 find_library(TENSORRT_LIBRARY_INFER nvinfer
-  HINTS ${TENSORRT_ROOT} ${TENSORRT_BUILD} ${CUDA_TOOLKIT_ROOT_DIR}
+  ${_TENSORRT_SEARCH}
   PATH_SUFFIXES lib lib64 lib/x64)
 find_library(TENSORRT_LIBRARY_INFER_PLUGIN nvinfer_plugin
-  HINTS ${TENSORRT_ROOT} ${TENSORRT_BUILD} ${CUDA_TOOLKIT_ROOT_DIR}
+  ${_TENSORRT_SEARCH}
   PATH_SUFFIXES lib lib64 lib/x64)
 find_library(TENSORRT_LIBRARY_ONNXPARSER nvonnxparser
-  HINTS ${TENSORRT_ROOT} ${TENSORRT_BUILD} ${CUDA_TOOLKIT_ROOT_DIR}
+  ${_TENSORRT_SEARCH}
   PATH_SUFFIXES lib lib64 lib/x64)
+if(NOT TENSORRT_INCLUDE_DIR OR NOT TENSORRT_LIBRARY_INFER OR NOT TENSORRT_LIBRARY_ONNXPARSER)
+  message(FATAL_ERROR "TensorRT not found (TENSORRT_ROOT='${TENSORRT_ROOT}')")
+endif()
+foreach(_part MAJOR MINOR PATCH)
+  file(STRINGS "${TENSORRT_INCLUDE_DIR}/NvInferVersion.h" _line
+    REGEX "^#define NV_TENSORRT_${_part} [0-9]+")
+  string(REGEX MATCH "[0-9]+" TENSORRT_VERSION_${_part} "${_line}")
+endforeach()
+message(STATUS "TensorRT ${TENSORRT_VERSION_MAJOR}.${TENSORRT_VERSION_MINOR}.${TENSORRT_VERSION_PATCH}: ${TENSORRT_INCLUDE_DIR}")
+
+# A TensorRT outside the system library path must be on LD_LIBRARY_PATH at runtime: libnvinfer
+# loads parts of itself (libnvinfer_builder_resource) with dlopen. Sourcing the workspace's
+# setup file runs this hook, so no change to ~/.bashrc is needed.
+if(TENSORRT_ROOT)
+  get_filename_component(_TENSORRT_LIB_DIR "${TENSORRT_LIBRARY_INFER}" DIRECTORY)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/env_hook/tensorrt_library_path.sh"
+    "ament_prepend_unique_value LD_LIBRARY_PATH \"${_TENSORRT_LIB_DIR}\"\n")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/env_hook/tensorrt_library_path.dsv"
+    "prepend-non-duplicate;LD_LIBRARY_PATH;${_TENSORRT_LIB_DIR}\n")
+  ament_environment_hooks(
+    "${CMAKE_CURRENT_BINARY_DIR}/env_hook/tensorrt_library_path.sh"
+    "${CMAKE_CURRENT_BINARY_DIR}/env_hook/tensorrt_library_path.dsv")
+endif()
 
 set(TENSORRT_LIBRARY ${TENSORRT_LIBRARY_INFER} ${TENSORRT_LIBRARY_INFER_PLUGIN} ${TENSORRT_LIBRARY_ONNXPARSER})
 
